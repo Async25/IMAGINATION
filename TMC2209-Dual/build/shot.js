@@ -1,0 +1,1 @@
+async function img(f){if(!f)return null;let bytes=new Uint8Array(await f.arrayBuffer()),s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.slice(i,i+8192));return btoa(s)}return [await img(await eda.dmt_EditorControl.getCurrentRenderedAreaImage())]

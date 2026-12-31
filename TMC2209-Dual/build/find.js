@@ -1,0 +1,1 @@
+let r={};for(let k of ["TMC2209","XT30PW","XH2.54-4AW","DC3-10P","2.54-2X2P","C17414","C17513","C49678","100uF 35V 6.3","C1710"])r[k]=await eda.lib_Device.search(k,undefined,undefined,undefined,30);return r

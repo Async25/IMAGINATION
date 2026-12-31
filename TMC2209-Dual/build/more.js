@@ -1,0 +1,1 @@
+let r={};for(let k of ["XT30PW-F","C431093","C9037","C9135","2.54-2*5P牛角","排针 2*2P","排母 1*8P","XY-XH2.54-4AW","TMC2209-V1.2","TMC2209模块","C17406","C17024","SMBJ17A","C28323","C28327"])r[k]=await eda.lib_Device.search(k,undefined,undefined,undefined,30);return r

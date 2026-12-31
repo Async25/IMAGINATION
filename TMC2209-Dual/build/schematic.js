@@ -1,0 +1,1 @@
+async function file(f){if(!f)return null;let bytes=new Uint8Array(await f.arrayBuffer()),s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.slice(i,i+8192));return [f.name,f.size,btoa(s)]}return [await file(await eda.sch_ManufactureData.getPngFile('Dual-Schematic',{width:3300,height:2333}))]

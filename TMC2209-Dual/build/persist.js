@@ -1,0 +1,1 @@
+const p=await eda.dmt_Project.getCurrentProjectInfo(),b=p.data[0],ctx={projectId:p.uuid,schematicName:b.schematic.name,pageName:b.schematic.page[0].name},ec=eda.dmt_EditorControl;return [await eda.pcb_Document.save(),await eda.sch_SourceDocument.waitForPersistReady({projectId:p.uuid})]

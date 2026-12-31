@@ -1,0 +1,1 @@
+const C=eda.pcb_PrimitiveComponent,D=eda.pcb_Document;let r=[];for(let c of await C.getAll())r.push([c.getState_Designator(),c.getState_X(),c.getState_Y(),c.getState_Rotation(),await C.getAllPinsByPrimitiveId(c.getState_PrimitiveId())]);return r

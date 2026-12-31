@@ -1,0 +1,1 @@
+const p=eda.dmt_Project,id=await p.createProject('TMC2209-Dual','TMC2209-Dual',undefined,undefined,'YAW + PITCH / 4S',undefined,'eprj3');if(!id)throw Error('no project');await p.openProject(id);await p.waitForReady(id);return await p.getCurrentProjectInfo()

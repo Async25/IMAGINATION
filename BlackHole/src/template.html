@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>黑洞 · Black Hole</title>
+<!-- Original artwork: StarchaserArt, Acheron Black Hole, Workshop 3219398263.
+     Standalone, character-free browser adaptation. -->
+<style>
+html,body{margin:0;background:#000;overflow:hidden;width:100%;height:100%}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+</style>
+</head>
+<body aria-label="黑洞与水面动态壁纸。双击或按 F 全屏，空格暂停或继续。">
+<canvas id="world"></canvas><canvas id="stars" aria-hidden="true"></canvas>
+<script>
+'use strict';
+const W=3840,H=2160,TAU=Math.PI*2;
+const surface=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+const textures=__TEXTURES__;
+
+// Blend the inner edges of the two banks across the empty middle of the lake.
+function water({horizon,west,east}){
+ const lake=surface(W,960),ctx=lake.getContext('2d');
+ ctx.drawImage(west,0,230);
+ ctx.drawImage(east,2540,230);
+ const strip=surface(920,730),s=strip.getContext('2d');
+ s.drawImage(east,0,0,1,730,0,0,920,730);
+ s.globalCompositeOperation='destination-in';
+ const fade=s.createLinearGradient(0,0,920,0);
+ for(let i=0;i<=32;i++){
+   let u=i/32;fade.addColorStop(u,'rgba(0,0,0,'+u*u*(3-2*u)+')');
+ }
+ s.fillStyle=fade;s.fillRect(0,0,920,730);
+ ctx.drawImage(west,1619,0,1,730,1620,230,920,730);
+ ctx.drawImage(strip,1620,230);
+ const band=surface(W,380),b=band.getContext('2d');
+ b.drawImage(horizon,0,0);
+ b.globalCompositeOperation='destination-in';
+ const edge=b.createLinearGradient(0,240,0,380);
+ edge.addColorStop(0,'#000');edge.addColorStop(1,'transparent');
+ b.fillStyle=edge;b.fillRect(0,0,W,380);
+ ctx.drawImage(band,0,0);
+ return lake;
+}
+
+const vert=`#version 300 es
+out vec2 uv;
+uniform vec3 view;
+void main(){
+ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+ uv=.5+p*vec2(.5,-.5)*view.xy-vec2(view.z,0.);
+ gl_Position=vec4(p,0.,1.);
+}`;
+const frag=`#version 300 es
+precision highp float;
+in vec2 uv;
+uniform float t;
+uniform sampler2D sky,lake,mask,normalMap,light;
+out vec4 pixel;
+const vec2 dim=vec2(3840.,2160.);
+float sq(float x){return x*x;}
+void main(){
+ vec2 p=uv*dim;
+ vec2 d=p-vec2(1943.,1144.);
+ float r=length(d);
+ float a=atan(d.y,d.x);
+ float flow=sin(a*11.+t*.9+r*.022)+.45*sin(a*23.-t*1.2-r*.033);
+ float band=exp(-sq((r-1250.)/193.));
+ vec2 pos=uv+band*(d/max(r,1.))*flow*3.5/dim;
+ float skyValue=texture(sky,pos).r;
+ float bloom=texture(light,pos).r;
+ float c=skyValue+(.14+.022*sin(t*1.23+flow))*bloom;
+ // Fine streams traveling along the illuminated rim.
+ float stream=sin(a*7.+r*.013+t*1.14)*.5+.5;
+ float ribbon=pow(.5+.5*cos(r*.13+flow*1.8+4.*sin(a*5.+t*.76)),12.);
+ c+=band*stream*(.05+.22*ribbon)*smoothstep(1040.,1200.,r);
+ if(p.y>1200.){
+   vec2 freq=vec2(3840./2160.,5.);
+   vec3 n1=texture(normalMap,(uv+vec2(.01*t,0.))*freq).rgb*2.-1.;
+   vec3 n2=texture(normalMap,(uv*1.333-vec2(.01,.02)*t)*freq).rgb*2.-1.;
+   vec2 n=normalize(vec3(n1.xy+n2.xy,n1.z)).xy;
+   float m=texture(mask,uv).r*smoothstep(1236.,1310.,p.y);
+   vec2 q=p+n*.04*m*dim;
+   vec4 water=texture(lake,vec2(q.x/3840.,(q.y-1200.)/960.));
+   float w=water.r;
+   float center=smoothstep(1450.,1850.,p.y)*(1.-smoothstep(260.,710.,abs(p.x-2050.)));
+   w+=center*(.032*sin(q.y*.029+q.x*.003)+.017*sin(q.y*.054-q.x*.006)-.027);
+   w+=m*(.03*n.y+.11*pow(max(n.y,0.),5.))*(.4+w);
+   w+=.07*bloom*exp(-max(0.,p.y-1230.)*.008);
+   c=mix(c,w,water.a);
+ }
+ pixel=vec4(vec3(c),1.);
+}`;
+
+function renderer(canvas,assets){
+ const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false});
+ if(!gl)throw Error('WebGL2 unavailable');
+ const prog=gl.createProgram();
+ for(const [kind,src] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,frag]]){
+   const sh=gl.createShader(kind);gl.shaderSource(sh,src);gl.compileShader(sh);
+   if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+   gl.attachShader(prog,sh);
+ }
+ gl.linkProgram(prog);
+ if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+ gl.useProgram(prog);
+ const loc=k=>gl.getUniformLocation(prog,k);
+ const time=loc('t'),view=loc('view');
+ const light=surface(480,270),b=light.getContext('2d');
+ b.filter='blur(10px)';b.drawImage(assets.sky,-1,-1,482,272);
+ const maps={sky:assets.sky,lake:assets.lake,mask:assets.mask,normalMap:assets.normal,light};
+ Object.entries(maps).forEach(([name,img],i)=>{
+   gl.activeTexture(gl.TEXTURE0+i);
+   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+   const wrap=name==='normalMap'?gl.REPEAT:gl.CLAMP_TO_EDGE;
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+   gl.generateMipmap(gl.TEXTURE_2D);gl.uniform1i(loc(name),i);
+ });
+ if(gl.getError()!==gl.NO_ERROR)throw Error('Texture upload failed');
+ return (t,vx,vy)=>{
+   gl.viewport(0,0,canvas.width,canvas.height);
+   gl.uniform1f(time,t);gl.uniform3f(view,vx,vy,shift(vx));
+   gl.drawArrays(gl.TRIANGLES,0,3);
+ };
+}
+
+// Keep the left arc and its reflection in view on narrow screens.
+function shift(x){
+ const u=Math.min(1,Math.max(0,(.78-x)/.50));
+ return .24*u*u*(3-2*u);
+}
+function transform(ctx,x,y){
+ const {width:w,height:h}=ctx.canvas;
+ ctx.setTransform(w/(W*x),0,0,h/(H*y),w*(.5+(shift(x)-.5)/x),h*(1-1/y)/2);
+}
+function software(canvas,{sky,lake}){
+ const c=canvas.getContext('2d',{alpha:false});
+ return (t,x,y)=>{
+  transform(c,x,y);c.drawImage(sky,0,0);
+  for(let i=0;i<960;i+=4){
+   const k=Math.max(0,(i-48)/912);
+   const dx=k*(25*Math.sin(i*.051+t*1.5)+12*Math.sin(i*.11-t*2.5));
+   const dy=k*(8*Math.sin(i*.057+t*1.25)+5*Math.cos(i*.09-t*1.5));
+   c.drawImage(lake,50+dx,Math.min(955,i+dy),3740,5,0,1200+i,W,5);
+  }
+ };
+}
+const overlay=document.querySelector('#stars'),ctx=overlay.getContext('2d');
+const rand=(a,b)=>a+Math.random()*(b-a);
+const particles=[];
+for(const [x,y,w,h,angle,count] of [[1920,1080,2048,1024,0,108],[408,353,1024,512,-.94,230],[3467,362,1024,512,.87,230]]){
+ for(let i=0;i<count;i++){
+  let u=rand(-w,w),v=rand(-h,h);
+  let px=x+u*Math.cos(angle)-v*Math.sin(angle),py=y+u*Math.sin(angle)+v*Math.cos(angle);
+  if(angle && (py>1210||Math.hypot(px-1943,py-1144)<1260))continue;
+  particles.push({x:px,y:py,r:rand(5,angle?23:16),a:rand(.22,angle?1:.62),freq:rand(.6,1.8),phase:rand(0,TAU),life:rand(4,11)});
+ }
+}
+const dot=surface(64,64),dc=dot.getContext('2d'),g=dc.createRadialGradient(32,32,0,32,32,32);
+for(const [u,a] of [[0,1],[.095,1],[.22,.48],[.42,.13],[1,0]])g.addColorStop(u,'rgba(255,252,235,'+a+')');
+dc.fillStyle=g;dc.fillRect(0,0,64,64);
+const trails=[];
+for(const [cx,cy,r,count,speed] of [[1920,1144,1280,254,.3],[300,1920,768,144,.2],[3490,1920,768,144,.2]]){
+ for(let j=0;j<count;j++){
+  trails.push({cx,cy,r:r*rand(.955,1.145),v:speed*rand(.77,1.24),a:rand(0,TAU),
+   span:rand(.025,.225),width:rand(.9,3.7),phase:rand(0,10),life:rand(1.1,2.7),opacity:rand(.17,.83)});
+ }
+}
+function drawParticles(t,x,y){
+ transform(ctx,x,y);ctx.clearRect(-1,-1,W+2,H+2);
+ ctx.globalCompositeOperation='lighter';
+ ctx.save();ctx.beginPath();ctx.rect(0,0,W,1228);ctx.clip();
+ ctx.strokeStyle='white';
+ for(const f of trails){
+   let age=(t/f.life+f.phase)%1,angle=f.a+t*f.v,r=f.r*(1.055-.14*age);
+   let cy=f.cy+Math.sin(angle)*r;
+   if(cy-r*f.span>1230||cy+r*f.span<0)continue;
+   const alpha=f.opacity*Math.sin(Math.PI*age)**2;
+   const delta=f.span/6;
+   for(let j=1;j<=6;j++){
+    const u=j/6;
+    ctx.lineWidth=f.width*(.25+.75*u);ctx.globalAlpha=alpha*u*u;
+    ctx.beginPath();ctx.arc(f.cx,f.cy,r,angle+(j-7)*delta,angle+(j-6)*delta);ctx.stroke();
+   }
+ }
+ ctx.restore();
+ for(const f of particles){
+   let age=(t/f.life+f.phase)%1;
+   let wave=t*f.freq+f.phase;
+   let px=f.x+Math.sin(wave)*10+32*age,py=f.y+Math.cos(.7*wave)*9-42*age;
+   let r=f.r;
+   ctx.globalAlpha=f.a*(.74+.26*Math.sin(3*wave))*Math.sin(Math.PI*age);
+   ctx.drawImage(dot,px-r,py-r,r*2,r*2);
+ }
+ ctx.globalAlpha=1;
+}
+async function start(){
+ const images={};
+ await Promise.all(Object.entries(textures).map(async ([name,src])=>{
+  const img=new Image();img.src=src;await img.decode();images[name]=img;
+ }));
+ images.lake=water(images);
+ let canvas=document.querySelector('#world'),render;
+ function useCanvas(){
+   const replacement=surface(1,1);replacement.id='world';
+   canvas.replaceWith(replacement);canvas=replacement;
+   render=software(canvas,images);
+ }
+ try{render=renderer(canvas,images)}
+ catch(err){console.warn(err.message);useCanvas()}
+ let vx,vy,t=0,last=0,paused=false,request=0;
+ function paint(){render(t,vx,vy);drawParticles(t,vx,vy)}
+ function resize(){
+  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
+  const scale=Math.min(devicePixelRatio||1,W/w,H/h);
+  const cover=Math.max(w/W,h/H);
+  vx=w/(W*cover);vy=h/(H*cover);
+  for(const c of [canvas,overlay]){
+    c.width=Math.round(w*scale);c.height=Math.round(h*scale);
+  }
+  paint();
+ }
+ function frame(now){
+  if(last)t+=Math.min(.1,(now-last)*.001);
+  last=now;paint();request=requestAnimationFrame(frame);
+ }
+ function sync(){
+  cancelAnimationFrame(request);last=0;
+  if(!paused&&!document.hidden)request=requestAnimationFrame(frame);
+ }
+ async function fullscreen(){
+  try{if(document.fullscreenElement)await document.exitFullscreen();
+   else await document.documentElement.requestFullscreen?.()}catch{}
+ }
+ addEventListener('resize',resize);
+ canvas.addEventListener('webglcontextlost',()=>{useCanvas();resize()});
+ document.addEventListener('visibilitychange',sync);
+ document.addEventListener('dblclick',fullscreen);
+ addEventListener('keydown',e=>{
+   if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+   if(e.code==='Space'){e.preventDefault();paused=!paused;sync()}
+   if(e.code==='KeyF')fullscreen();
+ });
+ resize();sync();
+}
+start();
+</script>
+</body>
+</html>
+
